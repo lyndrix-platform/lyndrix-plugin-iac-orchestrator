@@ -3213,10 +3213,34 @@ class DeploymentEngine:
         return config, resolve_credential(self.ctx, config.get("token_key"))
 
     async def execute_git_sync(self, role_slug: str) -> bool:
+        """Sync a core repo; transient network errors are retried with backoff."""
+        from . import git_retry
+
         config, secret_value = await off_loop(self._repo_credentials, role_slug)
         if config is None: return False
         if not config.get("url"): return True
 
+        attempts, base, cap = git_retry.retry_settings()
+        for attempt in range(1, attempts + 1):
+            ok, error = await self._git_sync_once(role_slug, config, secret_value)
+            if ok:
+                if attempt > 1:
+                    log.info(f"Git sync of '{role_slug}' succeeded on attempt {attempt}/{attempts}.")
+                return True
+            # A timeout (error is None) already waited 240 s — not retried.
+            if error is None or not git_retry.is_transient_git_error(error):
+                return False
+            if attempt >= attempts:
+                log.error(f"Git sync of '{role_slug}' still failing after {attempts} attempts: {error}")
+                return False
+            delay = git_retry.backoff_delay(attempt, base, cap)
+            log.warning(f"Git sync of '{role_slug}' failed transiently: {error} - "
+                        f"retry {attempt + 1}/{attempts} in {delay:.0f}s ...")
+            await asyncio.sleep(delay)
+        return False
+
+    async def _git_sync_once(self, role_slug: str, config: dict, secret_value) -> tuple[bool, str | None]:
+        """One sync request. ``(ok, error)``; ``error`` is None on timeout."""
         request_id = f"sync:{role_slug}:{uuid.uuid4().hex[:12]}"
         future = asyncio.get_event_loop().create_future()
         self.pending_syncs[request_id] = (role_slug, future)
@@ -3232,16 +3256,17 @@ class DeploymentEngine:
             result = await asyncio.wait_for(future, timeout=240.0)
         except asyncio.TimeoutError:
             log.error(f"Git sync of '{role_slug}' timed out after 240s (no answer from the core git service).")
-            return False
+            return False, None
         finally:
             self.pending_syncs.pop(request_id, None)
         if result.get("status") == "synced":
-            return True
+            return True, ""
         # The core's reason (DNS failure, 401 after a token rotation, …) belongs in
         # the job log — "Failed to sync iac_controller" alone sent operators to the
         # runner's container log during the 2026-10-28 outage (audit OC-16).
-        log.error(f"Git sync of '{role_slug}' failed: {result.get('error') or result.get('status') or 'unknown error'}")
-        return False
+        error = result.get('error') or result.get('status') or 'unknown error'
+        log.error(f"Git sync of '{role_slug}' failed: {error}")
+        return False, str(error)
 
     def repo_token(self, role_slug: str) -> str | None:
         """Access token for a configured core repo (``repo_<slug>_config.token_key``)."""
