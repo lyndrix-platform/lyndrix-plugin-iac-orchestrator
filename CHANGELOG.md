@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-11-29
+
 ### Fixed
 - Repo sync (stage "Sync Repo", e.g. `git fetch --prune origin` for `iac_controller`) no longer aborts the job on the first transient network error. While the Git remote is briefly unreachable (e.g. a fleet-wide ingress redeploy), six parallel `single_service` deploys failed at once with `Could not connect to server`. Transient errors (could not connect/resolve, connection refused/timed out, early EOF, RPC failed, HTTP 5xx) are now retried with exponential backoff, each retry logged in the job log (`retry 2/5 in 20s ...`). Permanent errors (authentication, not found, dubious ownership, conflicts) and a core-service timeout still fail immediately. Defaults: 5 attempts, 10 s base, doubling, 60 s cap (about 130 s of waiting); override with `PLUGIN_IAC_ORCHESTRATOR_GIT_SYNC_RETRY_ATTEMPTS`, `..._BASE_SECONDS`, `..._MAX_SECONDS`. Logic in `app/controller/git_retry.py`; tests in `tests/test_git_sync_retry.py`.
 
@@ -332,6 +334,8 @@ Maintenance windows (core API 1.13, `core.api.maintenance`; plan `lyndrix-core/f
 - **External-services coupling is conceptual only** — this plugin makes no HTTP (or in-process) call to the external-services plugin, so the external-services API move to `/api/plugins/lyndrix.plugin.external_services/...` with required auth needs no caller-side change here (B3). No call site exists to migrate.
 
 ## [Unreleased]
+
+## [1.8.1] - 2026-11-29
 
 ### Added
 - **All orchestrator settings are now fully API-controllable** — a single schema source of truth (`app/controller/settings_schema.py`) exposes every operator-tunable setting (Pipeline, GitLab Webhooks, Ansible, Terraform, and all six Repository Roles) as a typed schema, so nothing is NiceGUI-only anymore:
