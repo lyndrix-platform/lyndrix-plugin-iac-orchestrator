@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Repo sync (stage "Sync Repo", e.g. `git fetch --prune origin` for `iac_controller`) no longer aborts the job on the first transient network error. While the Git remote is briefly unreachable (e.g. a fleet-wide ingress redeploy), six parallel `single_service` deploys failed at once with `Could not connect to server`. Transient errors (could not connect/resolve, connection refused/timed out, early EOF, RPC failed, HTTP 5xx) are now retried with exponential backoff, each retry logged in the job log (`retry 2/5 in 20s ...`). Permanent errors (authentication, not found, dubious ownership, conflicts) and a core-service timeout still fail immediately. Defaults: 5 attempts, 10 s base, doubling, 60 s cap (about 130 s of waiting); override with `PLUGIN_IAC_ORCHESTRATOR_GIT_SYNC_RETRY_ATTEMPTS`, `..._BASE_SECONDS`, `..._MAX_SECONDS`. Logic in `app/controller/git_retry.py`; tests in `tests/test_git_sync_retry.py`.
+
 ## [1.8.0] - 2026-11-16
 Service reconcile: an iac-controller change that alters a service's **rendered** entry (profile vars, secrets, host overrides) now reaches the service. Before, a controller push only ran the Terraform and baseline-role rules; `hosts.yml`/profile edits of service *configuration* triggered nothing (the rollout drift check compares service names only), e.g. the WAZUH_MANAGER change had to be deployed by hand on every host. Default **off** — double opt-in via the `service_reconcile` rule in `config_engine/pipeline_rules.yml` (iac-ansible-automation) plus the plugin setting. Recommended rollout: `notify` for a week, then `dry_run`, then `deploy`.
 
