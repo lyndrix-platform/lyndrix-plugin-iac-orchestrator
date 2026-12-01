@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-01
+
+### Added
+- **Per-service monitoring opt-out.** The state-monitoring inventory sync now carries `monitoring_enabled` for every
+  service. Resolution: controller `services[].config.monitoring` (`false` or `{enabled: false}`) overrides the
+  `monitoring: {enabled: false}` block of the service's `service.yml`; with neither, monitoring stays on. Only the
+  resolved boolean is sent, never the config block. Intended for job containers (e.g. `aac-renovate`) that are
+  not running most of the time. Needs state-monitoring >= 1.9.0; older versions ignore the field.
+
 ## [1.8.1] - 2026-11-29
 
 ### Fixed
