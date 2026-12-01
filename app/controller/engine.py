@@ -1494,6 +1494,43 @@ class DeploymentEngine:
             log.info(f"MONITORING: loaded {len(mapping)} service slug aliases for container-name mapping")
         return mapping
 
+    @staticmethod
+    def _coerce_monitoring_flag(value):
+        """``monitoring: false`` / ``monitoring: {enabled: false}`` -> False/True, anything else None."""
+        if isinstance(value, dict):
+            value = value.get("enabled")
+        return value if isinstance(value, bool) else None
+
+    def _load_service_monitoring_defaults(self) -> dict:
+        """slug -> False for every service.yml that opts out via ``monitoring.enabled: false``.
+
+        Same lookup as ``_load_service_docker_names``; only an explicit opt-out is returned."""
+        defaults: dict[str, bool] = {}
+        cfg = getattr(self, "config", None)
+        dirs = [
+            getattr(cfg, "services_dir", None),
+            getattr(cfg, "host_services_dir", None) or None,  # "" must not become Path("") == cwd
+            Path("/app/.dev/storage/services"),
+            Path("/workspace/.dev/storage/services"),
+            Path.cwd() / ".dev" / "storage" / "services",
+        ]
+        dirs = [Path(d) for d in dirs if d]
+        for services_dir in dirs:
+            if not (services_dir and services_dir.exists() and services_dir.is_dir()):
+                continue
+            for svc_yml in services_dir.rglob("service.yml"):
+                try:
+                    with open(svc_yml, "r", encoding="utf-8") as fh:
+                        data = yaml.safe_load(fh) or {}
+                except Exception:
+                    continue
+                if self._coerce_monitoring_flag(data.get("monitoring")) is False:
+                    slug = svc_yml.parent.name
+                    for key in {slug, slug.lower(), slug.replace("-", "_"), slug.replace("_", "-")}:
+                        defaults.setdefault(key, False)
+                    defaults.setdefault("".join(ch for ch in slug.lower() if ch.isalnum()), False)
+        return defaults
+
     def _build_monitoring_inventory_payload(self, inventory: dict) -> dict:
         all_hosts = (inventory.get("all") or {}).get("hosts") or {}
         children = (inventory.get("all") or {}).get("children") or {}
@@ -1503,6 +1540,7 @@ class DeploymentEngine:
                 host_groups.setdefault(host_name, []).append(group_name)
 
         docker_name_map = self._load_service_docker_names()
+        monitoring_defaults = self._load_service_monitoring_defaults()
 
         def _resolve_docker_name(slug: str) -> str:
             direct = docker_name_map.get(slug)
@@ -1547,6 +1585,13 @@ class DeploymentEngine:
                     continue
                 slug = str(service.get("name"))
                 docker_name = _resolve_docker_name(slug)
+                # Precedence: controller services[].config.monitoring > service.yml
+                # monitoring.enabled > on. Only the resolved boolean goes out.
+                cfg = service.get("config") if isinstance(service.get("config"), dict) else {}
+                monitoring_enabled = self._coerce_monitoring_flag(cfg.get("monitoring"))
+                if monitoring_enabled is None:
+                    normalized = "".join(ch for ch in slug.lower() if ch.isalnum())
+                    monitoring_enabled = monitoring_defaults.get(slug, monitoring_defaults.get(normalized, True))
                 services.append(
                     {
                         "host_name": host_name,
@@ -1564,6 +1609,8 @@ class DeploymentEngine:
                         # SSoT). The key stays, empty, so the consumer overwrites
                         # what plugin versions <= 1.6.1 stored there.
                         "config": {},
+                        # Resolved opt-out boolean only (never the config block itself).
+                        "monitoring_enabled": monitoring_enabled,
                         "groups": groups,
                         "ansible_groups": groups,
                         "site": site,
