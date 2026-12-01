@@ -287,3 +287,23 @@ def test_publish_maintenance_holds_back_the_event_while_registry_is_unavailable(
     eng._registry_ok = True  # registry answered (even without ci_ids) → publish as before
     assert asyncio.run(eng.publish_maintenance()) is True
     assert len([c for c in ctx.emit.call_args_list if c.args[0] == mw.TOPIC_WINDOWS_PUBLISHED]) == 1
+
+
+def test_monitoring_opt_out_precedence(tmp_path):
+    """controller config.monitoring > service.yml monitoring.enabled > on (1.9.0)."""
+    (tmp_path / "aac-renovate").mkdir()
+    (tmp_path / "aac-renovate" / "service.yml").write_text(
+        "service:\n  name: aac-renovate\nmonitoring:\n  enabled: false\n")
+    (tmp_path / "aac-grafana").mkdir()
+    (tmp_path / "aac-grafana" / "service.yml").write_text("service:\n  name: aac-grafana\n")
+    inv = {"all": {"hosts": {"h": {"ansible_host": "10.0.0.1", "services": [
+        {"name": "aac-renovate"},                                           # yml default: off
+        {"name": "aac-grafana"},                                            # nothing: on
+        {"name": "aac-renovate", "config": {"monitoring": True}},           # override on
+        {"name": "aac-grafana", "config": {"monitoring": {"enabled": False}}},  # override off
+    ]}}, "children": {}}}
+    eng = _engine(inv)
+    eng.config = MagicMock(services_dir=tmp_path, host_services_dir="")
+    eng._load_service_docker_names = lambda: {}
+    out = eng._build_monitoring_inventory_payload(inv)["services"]
+    assert [s["monitoring_enabled"] for s in out] == [False, True, True, False]
