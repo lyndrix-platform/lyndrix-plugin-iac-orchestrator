@@ -137,3 +137,26 @@ Control plane (API, UI data, webhook ingest, queue inserts) runs on every instan
 execute only on instances with the `runner` role. Do not restart the runner while a job
 runs (the orphan sweep fails it after 180 s). Readiness for load balancers is
 `GET /api/ready`.
+
+## Opting a service out of monitoring
+
+Job containers that run periodically and exit (for example `aac-renovate`) are not "down" when they are
+stopped. Declare this in the service's `service.yml`:
+
+```yaml
+monitoring:
+  enabled: false
+```
+
+A single deployment can override the default in the iac-controller (`services[].config`), in either direction:
+
+```yaml
+- name: aac-renovate
+  config:
+    monitoring: false        # or {enabled: false}; true re-enables it for this host
+```
+
+Precedence: controller `config.monitoring` > `service.yml` `monitoring.enabled` > on. The orchestrator sends only
+the resolved boolean as `monitoring_enabled` in `POST /inventory-sync`; state-monitoring (>= 1.9.0) then keeps the
+monitor disabled (state `PAUSED`, no probes, no outages, no incidents), and a later sync does not lift an admin
+pause while the opt-out is set.
