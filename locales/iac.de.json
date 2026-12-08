@@ -276,6 +276,7 @@
     "nextStart": "nächstes {{at}}",
     "noWindow": "kein Fenster",
     "inheritedHost": "vom Host",
+    "inheritedHostOwn": "eigenes + vom Host",
     "inheritedStage": "Stage-Default",
     "inheritedSite": "Site-Default",
     "own": "eigenes",

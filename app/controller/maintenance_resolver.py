@@ -7,13 +7,19 @@ Pure functions — no database, no bus, no ``ctx``. The engine's publisher
 the tests run them against temporary directories. The vocabulary (window formats,
 time evaluation, incident-rule cascade, topic names) is ``core.api.maintenance``.
 
-Resolution chain (``00-ergebnis-p0.md`` §2.3 — the most specific level wins, lists
-are *replaced*, never merged):
+Resolution chain (``00-ergebnis-p0.md`` §2.3 — the most specific level wins and its
+list *replaces* the less specific one; the one exception since 1.10 is a service on
+a host with own windows, see below):
 
-* service:    ``service.yml`` (+ ``stage_overrides[<stage>]``) → controller
-              ``hosts[].services[].maintenance`` → host ``maintenance`` (unless
-              ``inherit: false``) → stage ``maintenance_default`` (if ``enabled``) →
-              site ``maintenance_default`` → none
+* service:    own windows = ``service.yml`` (+ ``stage_overrides[<stage>]``) →
+              controller ``hosts[].services[].maintenance`` (the first with valid
+              windows). They are **united** with the host's own ``maintenance``
+              windows (unless the host says ``inherit: false``): the work on a host
+              hits every service on it, so a service keeps the host's windows next
+              to its own (``inherited_from: "host+own"``). Without own windows the
+              host's alone apply (``"host"``). Only when neither exists: stage
+              ``maintenance_default`` (if ``enabled``) → site ``maintenance_default``
+              → none
 
 A host's services are its own ``services[]`` **plus those of its ``profiles``**
 (``environments/global/03_profiles.yml``) — see :func:`effective_services`.
@@ -355,6 +361,19 @@ def _windows_of(block: Any, tz: str, where: str) -> Optional[list]:
         return None
 
 
+def _union(first: list, second: list) -> list:
+    """``first`` followed by the schedules of ``second`` it does not already hold.
+    Two schedules are the same when their normal form is (same type, times, tz)."""
+    seen = [mw.to_dicts([sched])[0] for sched in first]
+    out = list(first)
+    for sched in second:
+        form = mw.to_dicts([sched])[0]
+        if form not in seen:
+            seen.append(form)
+            out.append(sched)
+    return out
+
+
 def _enabled(block: Any) -> bool:
     """``maintenance_default.enabled`` — missing means enabled."""
     if not isinstance(block, dict):
@@ -541,22 +560,30 @@ def resolve(
                 if isinstance(entry.get("maintenance"), dict)
                 else None
             )
-            schedules, inherited = None, None
+            svc_own = None
             for block, label in (
                 (yml_maint, f"{svc}/service.yml"),
                 (ctrl_maint, where),
             ):
-                w = _windows_of(block, tz, label)
-                if w is not None:
-                    schedules, inherited = w, None
+                svc_own = _windows_of(block, tz, label)
+                if svc_own is not None:
                     break
-            if schedules is None:
-                if own is not None and inherit_ok:
-                    schedules, inherited = own, "host"
-                elif stage_w is not None:
-                    schedules, inherited = stage_w, "stage_default"
-                elif site_w is not None:
-                    schedules, inherited = site_w, "site_default"
+            # The host's own windows reach its services unless the host opts out. They
+            # come on top of the service's own: one item then carries both, so a deploy
+            # parked by ``deploy_policy: window`` may run in either and monitoring
+            # holds back incidents in both.
+            from_host = own if inherit_ok else None
+            schedules, inherited = None, None
+            if svc_own is not None and from_host is not None:
+                schedules, inherited = _union(svc_own, from_host), "host+own"
+            elif svc_own is not None:
+                schedules, inherited = svc_own, None
+            elif from_host is not None:
+                schedules, inherited = from_host, "host"
+            elif stage_w is not None:
+                schedules, inherited = stage_w, "stage_default"
+            elif site_w is not None:
+                schedules, inherited = site_w, "site_default"
             items.append(
                 {
                     **_item(

@@ -267,11 +267,19 @@ Runs only on runners (Git working trees). Sources: the iac-controller
 (`environments/sites/<site>/{site_vars,hardware}.yml`,
 `stages/<stage>/{stage_vars,stage,hosts}.yml`, values literal) and the `service.yml`
 files cloned on the runner (`services_dir/<service>/service.yml`: `maintenance`, `incidents`,
-`stage_overrides[<stage>]`). The more specific one wins; lists are **replaced**:
+`stage_overrides[<stage>]`). The more specific one wins and its list **replaces** the less
+specific one — with one exception: a service keeps the windows of its host next to its own.
 
-- **Service:** `service.yml` (+ `stage_overrides`) → controller `hosts[].services[].maintenance`
-  → host `maintenance` (unless `inherit: false`) → stage `maintenance_default` (if `enabled`)
-  → site `maintenance_default` → none.
+- **Service:** own windows are `service.yml` (+ `stage_overrides`), else controller
+  `hosts[].services[].maintenance`. They are **united** with the host's own `maintenance`
+  windows (unless the host says `inherit: false`), duplicates listed once; the item then says
+  `inherited_from: "host+own"`. Work on a host hits every service on it, so a host window
+  (e.g. its nightly backup) counts for each of its services: monitoring creates no incident
+  for them while it is active, and a deploy parked by `deploy_policy: window` may run in the
+  host's window as well as in the service's own. Without own windows the host's alone apply
+  (`"host"`). Only when neither the service nor the host has windows: stage
+  `maintenance_default` (if `enabled`, `"stage_default"`) → site `maintenance_default`
+  (`"site_default"`) → none.
 - **Host:** own `maintenance` → stage default → site default → none.
 - **Hypervisor** (`hardware.yml`, also cluster nodes): own `maintenance` → site default → none.
 - **Incident rule:** own block → `incident_defaults[<kind>]` of the stage → of the site → none
