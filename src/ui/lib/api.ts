@@ -296,7 +296,8 @@ export interface MaintenanceItem {
   name: string
   host_ci_id?: string | null
   windows: MaintenanceWindow[]
-  inherited_from: null | 'host' | 'stage_default' | 'site_default'
+  // 'host+own': a service's own windows united with those of its host (orchestrator ≥ 1.10)
+  inherited_from: null | 'host' | 'host+own' | 'stage_default' | 'site_default'
   deploy_policy?: 'window' | 'immediate'
   incidents?: { enabled: boolean; offline_minutes: number; severity: string; auto_resolve: boolean } | null
   site?: string | null

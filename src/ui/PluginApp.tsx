@@ -662,6 +662,7 @@ function Maintenance({ confirm, toast, statsTick, onLogs }: {
   const kindLabel = (k: string) => t(`maintenance.kind.${k}`, { defaultValue: k })
   const inheritedLabel = (v: MaintenanceItem['inherited_from']) =>
     v === 'host' ? t('maintenance.inheritedHost', { defaultValue: 'from host' })
+      : v === 'host+own' ? t('maintenance.inheritedHostOwn', { defaultValue: 'own + from host' })
       : v === 'stage_default' ? t('maintenance.inheritedStage', { defaultValue: 'stage default' })
         : v === 'site_default' ? t('maintenance.inheritedSite', { defaultValue: 'site default' })
           : t('maintenance.own', { defaultValue: 'own' })
