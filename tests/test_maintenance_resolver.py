@@ -227,22 +227,22 @@ def test_service_chain_levels(tree, caplog):
 
     own = by[
         "svc-own @ host-own"
-    ]  # service.yml wins, list REPLACES the host's two windows
+    ]  # service.yml (SUN) united with the host's two windows; the host's SUN is the same window, once
     assert (
-        _types(own["windows"]) == [("weekly", ("sun",))]
-        and own["inherited_from"] is None
+        _types(own["windows"]) == [("weekly", ("sun",)), ("weekly", ("mon",))]
+        and own["inherited_from"] == "host+own"
     )
     assert own["deploy_policy"] == "window"
     assert (
         own["windows"][0]["tz"] == "Europe/Berlin"
     )  # tz default from site_vars.timezone
 
-    ctrl = by["svc-ctrl @ host-own"]  # controller services[].maintenance
+    ctrl = by["svc-ctrl @ host-own"]  # controller services[].maintenance first, then the host's
     assert (
-        _types(ctrl["windows"]) == [("weekly", ("sat",))]
-        and ctrl["inherited_from"] is None
+        _types(ctrl["windows"]) == [("weekly", ("sat",)), ("weekly", ("sun",)), ("weekly", ("mon",))]
+        and ctrl["inherited_from"] == "host+own"
     )
-    assert ctrl["deploy_policy"] == "immediate"
+    assert ctrl["deploy_policy"] == "immediate"  # the policy still comes from the service's own block
 
     host = by["svc-host @ host-own"]  # inherits the host's own windows (both)
     assert _types(host["windows"]) == [("weekly", ("sun",)), ("weekly", ("mon",))]
@@ -274,6 +274,109 @@ def test_service_chain_levels(tree, caplog):
     assert (
         by["svc-own @ host-plain"]["inherited_from"] is None
     )  # string entry in services[]
+
+
+# --- host windows are united with the service's own (1.10) --------------------------------
+
+NIGHT = {"weekly": {"days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "start": "00:00", "end": "01:00", "tz": "UTC"}}
+EARLY = {"weekly": {"days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "start": "05:00", "end": "06:00", "tz": "UTC"}}
+
+
+@pytest.fixture
+def union_tree(tmp_path):
+    """Hosts with a nightly window (a backup), services with and without their own."""
+    ctrl = tmp_path / "ctrl"
+    make_controller(
+        ctrl,
+        "onprem",
+        "prod",
+        site_vars={"timezone": "UTC"},
+        stage_vars={"maintenance_default": {"enabled": True, "windows": [TUE]}},
+        hosts={
+            "backup-host": {
+                "hostname": "backup-host.int",
+                "ansible_host": "10.0.0.1",
+                "maintenance": {"windows": [NIGHT]},
+                "services": [
+                    {"name": "svc-early"},  # service.yml: EARLY
+                    {"name": "svc-same", "maintenance": {"windows": [NIGHT, EARLY]}},  # repeats the host's
+                    {"name": "svc-none"},  # nothing of its own
+                ],
+            },
+            "closed-host": {
+                "hostname": "closed-host.int",
+                "ansible_host": "10.0.0.2",
+                "maintenance": {"windows": [NIGHT], "inherit": False},
+                "services": [{"name": "svc-early"}, {"name": "svc-none"}],
+            },
+            "plain-host": {
+                "hostname": "plain-host.int",
+                "ansible_host": "10.0.0.3",
+                "services": [{"name": "svc-early"}],
+            },
+        },
+    )
+    services = tmp_path / "services"
+    make_service(services, "svc-early", {"service": {"name": "early"}, "maintenance": {"windows": [EARLY]}})
+    return ctrl, services
+
+
+def _starts(windows):
+    return [w["start"] for w in windows]
+
+
+def test_service_keeps_the_host_windows_next_to_its_own(union_tree):
+    by = _by_name(_items(union_tree))
+
+    both = by["svc-early @ backup-host"]  # own first, then the host's
+    assert _starts(both["windows"]) == ["05:00", "00:00"] and both["inherited_from"] == "host+own"
+
+    same = by["svc-same @ backup-host"]  # a window the service repeats is listed once
+    assert _starts(same["windows"]) == ["00:00", "05:00"] and same["inherited_from"] == "host+own"
+
+    none = by["svc-none @ backup-host"]  # unchanged: the host's alone
+    assert _starts(none["windows"]) == ["00:00"] and none["inherited_from"] == "host"
+
+    # The host's own item is not touched by its services' windows.
+    assert _starts(by["backup-host"]["windows"]) == ["00:00"] and by["backup-host"]["inherited_from"] is None
+
+
+def test_host_that_opts_out_keeps_its_windows_to_itself(union_tree):
+    by = _by_name(_items(union_tree))
+    assert _starts(by["svc-early @ closed-host"]["windows"]) == ["05:00"]
+    assert by["svc-early @ closed-host"]["inherited_from"] is None
+    # No own windows and the host closed: the stage default, as before.
+    assert by["svc-none @ closed-host"]["inherited_from"] == "stage_default"
+
+
+def test_default_windows_only_when_neither_host_nor_service_has_any(union_tree):
+    by = _by_name(_items(union_tree))
+    # plain-host has no own windows (its item shows the stage default); the service's own are not mixed with a default.
+    assert by["plain-host"]["inherited_from"] == "stage_default"
+    plain = by["svc-early @ plain-host"]
+    assert _starts(plain["windows"]) == ["05:00"] and plain["inherited_from"] is None
+
+
+def test_a_parked_deploy_may_run_in_the_host_window_or_the_own_one(union_tree):
+    """``deploy_policy: window`` (prod default) parks until the next window of the item — with the union that is
+    the host's window as well as the service's own, whichever opens first."""
+    from datetime import datetime, timezone
+
+    d = mres.service_policy(_items(union_tree), "svc-early", ["backup-host"])
+    assert d.deploy_policy == "window" and d.inherited_from == "host+own" and len(d.schedules) == 2
+    def at(hour, minute=0):
+        return datetime(2026, 12, 9, hour, minute, tzinfo=timezone.utc)
+
+    state = mres.mw.effective_state(d.schedules, [], at(0, 30))
+    assert state.active, "inside the host's window"
+    assert mres.mw.effective_state(d.schedules, [], at(5, 30)).active, "inside the service's own window"
+    waiting = mres.mw.effective_state(d.schedules, [], at(2))
+    assert not waiting.active and waiting.next_start == at(5), "between them: parked until the earlier next start"
+    assert mres.mw.effective_state(d.schedules, [], at(12)).next_start == datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc)
+
+    # Without the host's windows (inherit: false) only the own one counts.
+    alone = mres.service_policy(_items(union_tree), "svc-early", ["closed-host"])
+    assert mres.mw.effective_state(alone.schedules, [], at(0, 30)).active is False
 
 
 def test_host_and_hypervisor_chain(tree):

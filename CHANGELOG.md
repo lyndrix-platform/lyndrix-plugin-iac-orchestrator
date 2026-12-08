@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-09
+
+### Changed
+- **A service keeps the maintenance windows of its host next to its own.** Until now the most specific level
+  replaced the others: a service with windows in its `service.yml` (or in the controller's
+  `hosts[].services[].maintenance`) lost the windows of its host. Now the service's own windows are united with the
+  host's own `maintenance` windows (duplicates listed once); such an item carries `inherited_from: "host+own"`.
+  A host with `maintenance.inherit: false` still keeps its windows to itself. Stage and site defaults apply as
+  before, only when neither the service nor the host has windows. Hosts and hypervisors are unchanged.
+- Consequences, both intended: monitoring holds back incidents for a service during the windows of its host as
+  well (it evaluates the published item of the service), and a deploy parked by `deploy_policy: window` runs in
+  the next window of the service **or** of its host, whichever opens first. `deploy_policy` itself still comes from
+  the service's own block, else the stage default.
+- UI: the maintenance list shows "own + from host" for these items. `inherited_from` on the bus
+  (`maintenance:windows_published`) stays a string; consumers that only store or display it need no change.
+
 ## [1.9.0] - 2026-12-01
 
 ### Added
