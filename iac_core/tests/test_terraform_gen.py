@@ -159,6 +159,35 @@ def test_write_blocks_destructive_second_run():
         assert set(json.loads(path.read_text())["containers"]) == {"a", "b"}
 
 
+def test_mount_points_default_empty_and_normalised():
+    """mount_points defaults to [], bare-number size means GiB, backup defaults off."""
+    plain = build_terraform_state(_config(hosts={"a": _managed_host()}))["containers"]["a"]
+    assert plain["mount_points"] == []
+
+    host = _managed_host(mount_points=[
+        {"volume": "local-fast:vm-2052-disk-0", "path": "/mnt/brand-puffer", "size": "100G"},
+        {"volume": "local-fast", "path": "/data", "size": 20, "backup": "true"},
+    ])
+    mps = build_terraform_state(_config(hosts={"a": host}))["containers"]["a"]["mount_points"]
+    assert mps[0] == {
+        "volume": "local-fast:vm-2052-disk-0", "path": "/mnt/brand-puffer",
+        "size": "100G", "backup": False,
+    }
+    assert mps[1]["size"] == "20G" and mps[1]["backup"] is True
+
+
+def test_mount_points_malformed_entries_skipped():
+    host = _managed_host(mount_points=[
+        {"volume": "local-fast:vm-1-disk-1", "path": "/x"},   # no size
+        "garbage",
+        {"volume": "s:v", "path": "/ok", "size": "1G"},
+    ])
+    mps = build_terraform_state(_config(hosts={"a": host}))["containers"]["a"]["mount_points"]
+    assert [m["path"] for m in mps] == ["/ok"]
+    bad = _managed_host(mount_points="nope")
+    assert build_terraform_state(_config(hosts={"a": bad}))["containers"]["a"]["mount_points"] == []
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0

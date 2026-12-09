@@ -27,6 +27,7 @@ CONTAINER_DEFAULTS = {
     "nesting": True,
     "fuse": False,
     "mount": [],
+    "mount_points": [],
     "start_on_boot": True,
     "ostype": "debian",
     "disk_storage": "local-lvm",
@@ -39,6 +40,11 @@ CONTAINER_DEFAULTS = {
     "description": "",
 }
 
+# Per-entry defaults for ``mount_points`` (extra Proxmox mpN volumes). ``backup``
+# defaults to False so an unspecified entry never silently joins vzdump backups.
+MOUNT_POINT_DEFAULTS = {"backup": False}
+MOUNT_POINT_REQUIRED = ("volume", "path", "size")
+
 # Fields a managed container MUST resolve to (from the host's terraform block)
 # before it can be safely emitted. A host missing any of these is skipped with a
 # warning rather than emitting a half-formed resource that could break a plan.
@@ -48,7 +54,7 @@ CONTAINER_REQUIRED = ("node_name", "vm_id", "ip")
 CONTAINER_PASSTHROUGH = (
     "node_name", "vm_id", "ip", "gateway", "vlan",
     "arch", "cores", "memory", "swap", "unprivileged", "keyctl",
-    "nesting", "fuse", "mount", "start_on_boot", "ostype",
+    "nesting", "fuse", "mount", "mount_points", "start_on_boot", "ostype",
     "disk_storage", "disk_size", "bridge", "mac", "nameserver",
     "searchdomain", "tags", "mtu", "startup_order",
 )

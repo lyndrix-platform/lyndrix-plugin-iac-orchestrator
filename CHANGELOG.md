@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-09
+
+### Added
+- **Terraform `mount_points`.** A host's `terraform:` block may declare extra Proxmox volume mount points (`mp0..mpN`): `mount_points: [{volume, path, size, backup}]` (`volume` = full id of an existing volume such as `local-fast:vm-2052-disk-0`, or a bare storage id to allocate a new one; a bare-number `size` means GiB; `backup` defaults to `false`). `iac_core` normalises/validates the entries (malformed ones are skipped with a warning) and writes them to `terraform.tfvars.json` (`mount_points: []` default); the `proxmox_lxc` module in `iac-infrastructure-automation` renders them as `mount_point` blocks. Without this, a manually attached disk made every plan propose detaching it (and rebooting the CT).
+
 ## [1.10.0] - 2026-12-09
 
 ### Changed
