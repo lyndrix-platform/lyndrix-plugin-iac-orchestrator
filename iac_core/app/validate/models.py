@@ -34,6 +34,8 @@ class TerraformConfig(BaseModel):
     nameserver: Optional[str] = None
     mtu: Optional[int] = None
     startup_order: Optional[int] = None
+    # Extra Proxmox volume mount points (mp0..mpN); entries validated in the mapper.
+    mount_points: Optional[List[Dict[str, Any]]] = None
 
     # Allow all extra LXC container fields (cores, ram/memory, disk/disk_size,
     # bridge, vlan, arch, swap, unprivileged, nesting, etc.) to pass through

@@ -23,6 +23,8 @@ from .schema import (
     CONTAINER_REQUIRED,
     KEY_CONTAINERS,
     KEY_PROVIDERS,
+    MOUNT_POINT_DEFAULTS,
+    MOUNT_POINT_REQUIRED,
     PROVIDER_PUBLIC_FIELDS,
 )
 
@@ -97,6 +99,45 @@ def _endpoint_url(value: str) -> str:
     except ValueError:
         pass                                       # a host name
     return f"https://{host}:{port or _PROXMOX_API_PORT}"
+
+
+def _normalise_mount_points(name: str, raw: Any, log: logging.Logger) -> List[Dict[str, Any]]:
+    """
+    Validate the optional ``mount_points`` list of a host's terraform block.
+
+    Each entry describes an extra Proxmox volume mount point (mp0..mpN):
+    ``volume`` (full volume id, e.g. ``local-fast:vm-2052-disk-0``, or a bare
+    storage id to allocate a new volume), ``path`` (mount path inside the CT),
+    ``size`` (e.g. ``100G``; a bare number means GiB) and ``backup`` (bool).
+    A malformed entry is skipped with a warning so it can never produce a
+    half-formed ``mount_point`` block (which could make a plan detach a volume).
+    """
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        log.warning(f"Terraform: host '{name}': mount_points must be a list; ignoring.")
+        return []
+    result: List[Dict[str, Any]] = []
+    for idx, entry in enumerate(raw):
+        if not isinstance(entry, dict):
+            log.warning(f"Terraform: host '{name}': mount_points[{idx}] is not a mapping; skipping.")
+            continue
+        missing = [f for f in MOUNT_POINT_REQUIRED if entry.get(f) in (None, "")]
+        if missing:
+            log.warning(
+                f"Terraform: host '{name}': mount_points[{idx}] missing {missing}; skipping."
+            )
+            continue
+        mp: Dict[str, Any] = dict(MOUNT_POINT_DEFAULTS)
+        mp["volume"] = str(entry["volume"])
+        mp["path"] = str(entry["path"])
+        size = entry["size"]
+        # A bare number is GiB; the provider expects a string such as "100G".
+        mp["size"] = f"{size}G" if isinstance(size, (int, float)) and not isinstance(size, bool) else str(size)
+        if entry.get("backup") is not None:
+            mp["backup"] = _truthy(entry["backup"])
+        result.append(mp)
+    return result
 
 
 def build_providers(config: Dict[str, Any], log: logging.Logger = _log) -> Dict[str, Any]:
@@ -184,6 +225,8 @@ def build_container(
     for field in CONTAINER_PASSTHROUGH:
         if tf.get(field) is not None:
             container[field] = tf[field]
+
+    container["mount_points"] = _normalise_mount_points(name, container.get("mount_points"), log)
 
     # Description / tags can also live at host level.
     if not container.get("description"):
