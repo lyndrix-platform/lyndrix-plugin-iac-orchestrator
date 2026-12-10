@@ -69,3 +69,6 @@ htmlcov/
 
 # --- Node / React UI build ---
 node_modules/
+
+# Operator notes with real addresses stay local, never in this public repository
+.claude/**/*.local.md
