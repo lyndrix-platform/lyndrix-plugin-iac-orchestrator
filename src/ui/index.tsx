@@ -6,7 +6,7 @@ import PluginApp from './PluginApp'
 ;(window as Record<string, unknown>)['__lyndrix_plugin_lyndrix_plugin_iac_orchestrator'] = {
   PluginApp,
   pluginRoutes: [
-    { path: '/iac', label: 'IaC Orchestrator', icon: 'rocket_launch', sidebar_visible: true },
-    { path: '/iac/settings', label: 'IaC Orchestrator Settings', icon: 'settings', sidebar_visible: false },
+    { path: '/iac', label: 'IaC', icon: 'rocket_launch', sidebar_visible: true },
+    { path: '/iac/settings', label: 'IaC Settings', icon: 'settings', sidebar_visible: false },
   ],
 }
