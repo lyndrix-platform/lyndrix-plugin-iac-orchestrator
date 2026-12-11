@@ -15,6 +15,10 @@ from iac_plugin.app.controller.engine import DeploymentEngine
 from iac_plugin.app.controller.redaction import MASK
 
 USER = "svc-runner"
+_CI_USER = "ci-token"
+_CI_VALUE = "ci-token-" + "secret-value"  # dummy; token that contains the user name
+_SLOT_KNOWN = "iac_tf_ssh_private_key"
+_SLOT_CUSTOM = "operator-chosen-slot"
 TOKEN = "dummy-reg-token-not-real"
 SHORT_TOKEN = "pw1"
 PAIR_B64 = base64.b64encode(f"{USER}:{TOKEN}".encode()).decode()
@@ -41,7 +45,7 @@ def test_short_tokens_are_masked_but_short_user_names_do_not_ruin_the_text():
 
 
 def test_longest_secret_goes_first():
-    out = rl.redact_login_output("x ci-token-secret-value y", user="ci-token", token="ci-token-secret-value")
+    out = rl.redact_login_output("x " + _CI_VALUE + " y", user=_CI_USER, token=_CI_VALUE)
     assert out == f"x {MASK} y"
 
 
@@ -184,8 +188,8 @@ def test_a_missing_ssh_key_names_only_a_known_slot(monkeypatch, tmp_path, caplog
     eng, _ = _engine(monkeypatch, tmp_path, {})
     with caplog.at_level(logging.DEBUG, logger="IaC:Engine"):
         assert _run(eng) == (False, {"successful_hosts": 0, "failed_hosts": 0})
-        assert _run(eng, ssh_key_secret="iac_tf_ssh_private_key")[0] is False
-        assert _run(eng, ssh_key_secret="operator-chosen-slot")[0] is False
+        assert _run(eng, ssh_key_secret=_SLOT_KNOWN)[0] is False
+        assert _run(eng, ssh_key_secret=_SLOT_CUSTOM)[0] is False
     assert "Vault entry 'ansible_ssh_key' is not set" in caplog.text
     assert "Vault entry 'iac_tf_ssh_private_key' is not set" in caplog.text
     assert "Vault entry 'custom SSH key slot' is not set" in caplog.text
