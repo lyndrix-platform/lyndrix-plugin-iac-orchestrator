@@ -20,6 +20,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_skill_content_guard.py`) and via pre-commit: contributors run `pip install pre-commit && pre-commit
   install` once. `.claude/**/*.local.md` is git-ignored for operator notes with real addresses.
 
+## [1.10.2] - 2026-12-11
+
+### Security
+- **CodeQL `py/clear-text-logging-sensitive-data` (engine.py).** The "SSH key not set" error of an Ansible run
+  logged the caller-supplied name of the Vault slot (a variable called `ssh_key_secret`). It was a name, never the
+  key, and every caller passes a literal; the log line now names only a vetted label (`ansible_ssh_key`,
+  `iac_tf_ssh_private_key`, otherwise "custom SSH key slot"), so nothing derived from a secret-named value reaches a
+  log.
+- **Registry login hardened.** `docker login` for the runner image registry moved to
+  `app/controller/registry_login.py`: the token still travels on stdin only and the command line is never echoed.
+  A failed login (before: silently ignored) is now reported as one warning whose text has the token, the user, the
+  base64 `user:token` pair docker derives and credential-shaped text masked. The allowlist rejection of a registry
+  URL with embedded credentials (`https://user:token@host`) no longer logs the userinfo. A failed login stays
+  non-fatal; no other behaviour changes. Tests: `tests/test_registry_login.py`.
+
 ## [1.10.1] - 2026-12-11
 
 ### Changed
