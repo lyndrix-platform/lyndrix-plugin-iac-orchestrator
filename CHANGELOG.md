@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Guard for the agent skills of this public repository.** `scripts/check_skill_content.py` scans the tracked
+  files under `.claude/` for access details and prints file, line and kind (never the value): private, CGNAT,
+  link-local and public IPv4 and IPv6 addresses, internal host names (`.int`, `.lan`, `.internal`, `.local`, ...),
+  SSH targets (`ssh user@host`, `ssh <alias>`, `scp`/`rsync` targets, `ssh://`), key paths (`~/.ssh/`, `$HOME/.ssh/`,
+  `/home/<u>/.ssh/`), common token formats (GitLab, GitHub, Anthropic, Vault, AWS, Slack, JWT), PEM private key
+  headers, `Bearer`/`Basic` values, credentials in URLs and `password`/`secret`/`token`/`api_key` assignments.
+  Placeholders (`CHANGE_ME`, `<token>`, `${VAR}`, `...`, `xxxx`) and documentation ranges stay allowed; a line
+  carrying `skill-guard: ok` is skipped. Non-UTF-8 files are decoded and scanned, never skipped; the repository
+  root comes from `git rev-parse`. Runs in CI (`skill content` workflow, with its tests in
+  `tests/test_skill_content_guard.py`) and via pre-commit: contributors run `pip install pre-commit && pre-commit
+  install` once. `.claude/**/*.local.md` is git-ignored for operator notes with real addresses.
+
 ## [1.10.1] - 2026-12-11
 
 ### Changed
