@@ -60,6 +60,9 @@ POSITIVE = [
     ("peer 100.127.255.1", "CGNAT IPv4 address"),
     ("dhcp fallback 169.254.12.7", "link-local IPv4 address"),
     ("resolver 8.8.8.8", "public IPv4 address"),
+    ("host 2.14.7.3", "public IPv4 address"),
+    ("version 10.0.0.1", "private IPv4 address"),
+    ("ver 8.8.8.8 and then 9.9.9.9", "public IPv4 address"),
     ("dns 1.1.1.1/32", "public IPv4 address"),
     ("addr fd12:3456:789a::1", "IPv6 unique-local address"),
     ("addr FC00::5", "IPv6 unique-local address"),
@@ -180,6 +183,7 @@ NEGATIVE = [
     "mask 255.255.255.0",
     "version 10.1.2",
     "version 1.2.3.4.5",
+    "version 2.14.7.3 and pkg==2.14.7.3 and pkg>=2.14.7.3 release: 2.14.7.3",
     "v10.0.0.1",
     "time 12:30:45 and 08:15",
     "mac aa:bb:cc:dd:ee:ff",
@@ -251,11 +255,21 @@ def test_several_kinds_on_one_line_are_all_reported_once():
     assert sorted(found) == ["SSH target", "private IPv4 address"]
 
 
+def test_many_ssh_commands_on_one_line_stay_linear():
+    import time
+
+    for unit in ("ssh a ", "ssh -o x a ", "scp a:b ", "ssh u@h "):
+        start = time.monotonic()
+        guard.scan_text(unit * (200_000 // len(unit)))               # about 200 kB on one line
+        assert time.monotonic() - start < 3, unit
+
+
 def test_very_long_lines_do_not_stall():
     import time
 
     hostile = ["a." * 50000, "A" * 200000, "token" * 40000, "a://" * 30000, "a:" * 50000, "a@" * 50000,
-               "ssh " + "-o " * 30000, "scp " + "a:b " * 30000, "password:" * 20000, "10.0.0." * 20000]
+               "ssh " + "-o " * 30000, "scp " + "a:b " * 30000,
+               "ssh a " * 40000, "scp a:b " * 40000, "sudo ssh a@b " * 20000, "password:" * 20000, "10.0.0." * 20000]
     start = time.monotonic()
     guard.scan_text("\n".join(hostile))
     assert time.monotonic() - start < 5          # the quadratic URL pattern took 30 s on the first line
@@ -417,10 +431,14 @@ def test_main_accepts_an_explicit_root(repo):
 
 
 def test_the_script_does_not_name_a_real_internal_domain():
-    """The guard is public: its patterns stay generic (no owner-specific domain, no real address)."""
-    text = _SCRIPT.read_text()
-    assert "fam-feser" not in text
-    assert "feser" not in text.lower()
+    """The guard is public: its patterns stay generic (no owner-specific domain, no real address).
+
+    The name is assembled from pieces so that this file does not contain it either.
+    """
+    forbidden = ["fam" + "-" + "fes" + "er", "fes" + "er"]
+    for source in (_SCRIPT, Path(__file__)):
+        text = source.read_text().lower()
+        assert not [name for name in forbidden if name in text], source.name
 
 
 def test_the_repository_skills_are_clean():

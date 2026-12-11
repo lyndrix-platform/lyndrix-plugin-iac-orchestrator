@@ -129,6 +129,9 @@ _V4_ALLOWED = [
     )
 ]
 _V4_RE = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?![\w]|\.\d)")
+# "version 2.14.7.3", "pkg==2.14.7.3": a four-part version is not a public address. Only the
+# PUBLIC class is excused, and only right after one of these words; private ranges always count.
+_VERSION_CONTEXT = re.compile(r"(?:\b(?:version|ver|release|rev|build)|==|>=|<=|~=|!=)\s*[:=]?\s*$", re.IGNORECASE)
 _V6_RE = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
 _V6_ULA = ipaddress.ip_network("fc00::/7")
 _V6_LINK = ipaddress.ip_network("fe80::/10")
@@ -197,6 +200,9 @@ _SSH_CMD_RE = re.compile(r"(?<![\w./-])(ssh-copy-id|sshpass|ssh|scp|sftp|rsync|m
 _SSH_URL_RE = re.compile(r"\bssh://(?:[^@/\s]+@)?([^\s/:?#]+)", re.IGNORECASE)
 _USER_AT_HOST_RE = re.compile(r"^([A-Za-z_][\w.-]*)@([A-Za-z0-9][A-Za-z0-9._-]*|\[[0-9A-Fa-f:]+\])(?::|$)")
 _SCP_HOST_RE = re.compile(r"^(?:[A-Za-z_][\w.-]*@)?([A-Za-z0-9][A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]):(?!//)")
+_SSH_LOOKAHEAD = 512          # characters of a line that belong to one ssh/scp command
+_SSH_LOOKBEHIND = 64
+_SSH_TOKENS = 12             # arguments looked at per command (options, target, first path)
 _SSH_OPTS_WITH_VALUE = {
     "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-P",
     "-Q", "-R", "-S", "-W", "-w",
@@ -246,11 +252,12 @@ def ssh_findings(line: str) -> bool:
             return True
     for command in _SSH_CMD_RE.finditer(line):
         name = command.group(1).lower()
-        rest = re.split(r"[`;|&)]", line[command.end():], maxsplit=1)[0]
-        tokens = [_clean_token(t) for t in rest.split()][:24]
+        # Bounded look-ahead per command word: a line of thousands of "ssh a ssh a ..." stays linear.
+        rest = re.split(r"[`;|&)]", line[command.end(): command.end() + _SSH_LOOKAHEAD], maxsplit=1)[0]
         skip_next = False
         first_positional = True
-        for token in tokens:
+        for raw_token in rest.split(None, _SSH_TOKENS)[:_SSH_TOKENS]:
+            token = _clean_token(raw_token)
             if skip_next:
                 skip_next = False
                 continue
@@ -271,7 +278,7 @@ def ssh_findings(line: str) -> bool:
                 if (
                     name in {"ssh", "sftp", "mosh"}
                     and command.group(1).islower()          # "SSH (port 22)" is prose, `ssh pve1` a command
-                    and _COMMAND_PREFIX.search(line[: command.start()])
+                    and _COMMAND_PREFIX.search(line[max(0, command.start() - _SSH_LOOKBEHIND): command.start()])
                 ):
                     alias = token.lower()
                     if (
@@ -360,6 +367,8 @@ def scan_line(raw_line: str) -> list[str]:
 
     for match in _V4_RE.finditer(line):
         kind = classify_ipv4(match.group(1))
+        if kind == "public IPv4 address" and _VERSION_CONTEXT.search(line[max(0, match.start(1) - 24): match.start(1)]):
+            continue
         if kind:
             add(kind)
     for match in _V6_RE.finditer(line):
