@@ -23,8 +23,8 @@ from .app.ui.widget import render_dashboard_widget as modular_widget
 # ==========================================
 manifest = ModuleManifest(
     id="lyndrix.plugin.iac_orchestrator",
-    name="IaC Orchestrator",
-    version="1.10.0",
+    name="IaC",
+    version="1.10.1",
     description="Standalone GitOps controller for executing Terraform and Ansible pipelines.",
     author="Lyndrix",
     icon="rocket_launch",
@@ -108,13 +108,13 @@ manifest = ModuleManifest(
     react_routes=[
         {
             "path": "/iac",
-            "label": "IaC Orchestrator",
+            "label": "IaC",
             "icon": "rocket_launch",
             "sidebar_visible": True,
         },
         {
             "path": "/iac/settings",
-            "label": "IaC Orchestrator Settings",
+            "label": "IaC Settings",
             "icon": "settings",
             "sidebar_visible": False,
         },
