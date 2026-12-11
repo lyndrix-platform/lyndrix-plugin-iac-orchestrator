@@ -31,6 +31,7 @@ from . import branch_policy, plan_binding
 from .subprocess_env import generator_env, render_env
 from .runner_output import RunnerOutputParser
 from .redaction import SecretRedactor, secret_values_of
+from .registry_login import docker_login, registry_label
 from ...stages.git import (
     SyncRepoStage,
     PublishInventoryStateStage,
@@ -47,6 +48,14 @@ from ...stages.rules import DynamicRuleExecutionStage
 from ...stages.service_diff import DEFAULT_EXCLUDE_SERVICES, is_excluded, normalize_service_names
 
 log = logging.getLogger("IaC:Engine")
+
+#: Vault entries the pipeline uses as the SSH identity of an Ansible run. A missing
+#: one is logged by this label (a literal from here, not the argument), see
+#: ``DeploymentEngine.execute_ansible_docker``.
+_SSH_KEY_SLOT_LABELS = {
+    "ansible_ssh_key": "ansible_ssh_key",
+    "iac_tf_ssh_private_key": "iac_tf_ssh_private_key",
+}
 
 # --- PIPELINE NOTIFICATION HELPERS ---
 _PIPELINE_LABELS = {
@@ -4793,14 +4802,21 @@ class DeploymentEngine:
         if reg_url and reg_user and reg_token and registry_host(reg_url) not in allowed_registry_hosts():
             # The registry token is only ever sent to a registry of the runner
             # image allowlist, whatever the stored URL says.
-            log.error(f"Registry login skipped: '{registry_host(reg_url)}' is not part of the runner image allowlist.")
+            log.error(f"Registry login skipped: '{registry_label(reg_url)}' is not part of the runner image allowlist.")
             reg_token = None
         if reg_url and reg_user and reg_token:
-            proc = await asyncio.create_subprocess_exec("docker", "login", reg_url, "-u", reg_user, "--password-stdin", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-            await proc.communicate(input=reg_token.encode('utf-8'))
+            # Token on stdin only; the helper never echoes the command and masks the
+            # credential (and what is derived from it) in whatever docker printed.
+            login_ok, login_note = await docker_login(reg_url, reg_user, reg_token)
+            if not login_ok:
+                log.warning(f"Registry login to '{registry_label(reg_url)}' failed: {login_note}")
 
         if not ssh_key:
-            log.error(f"Ansible run aborted: secret '{ssh_key_secret}' is not set in Vault.")
+            # Only a vetted label is logged, never the caller-supplied slot name itself
+            # (it is the *name* of a Vault key, but nothing that reaches a log may be
+            # derived from a secret-named value; an unknown slot is reported generically).
+            slot = _SSH_KEY_SLOT_LABELS.get(ssh_key_secret, "custom SSH key slot")
+            log.error(f"Ansible run aborted: Vault entry '{slot}' is not set.")
             return False, {"successful_hosts": 0, "failed_hosts": 0}
 
         # Use services_dir for temporary key exchange because its volume mount is proven to be correctly mapped
