@@ -75,6 +75,11 @@ class _Proc:
         self.stdin_seen = input
         return self._out, None
 
+def test_registry_label_drops_userinfo_with_a_slash_in_the_password():
+    label = rl.registry_label(f"https://{USER}:pa/ss{TOKEN}@evil.example/x")
+    assert label == "evil.example"
+    assert "pa" not in label and TOKEN not in label and USER not in label
+
 
 def _patch_exec(monkeypatch, proc=None, exc=None):
     calls = []

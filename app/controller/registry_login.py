@@ -61,7 +61,12 @@ def registry_label(url: str | None) -> str:
     """``host[:port]`` of a registry URL for a log line, with any userinfo
     (``https://user:token@host``) dropped: a misconfigured URL must not put its
     credential into the log of the very check that rejects it."""
-    return registry_host(url).rsplit("@", 1)[-1]
+    text = (url or "").strip()
+    if "@" in text:
+        # Userinfo may hold a raw "/" (unencoded password): cut at the LAST "@" of the
+        # whole string, then reduce what is left to its host. Never log the userinfo part.
+        text = text.rsplit("@", 1)[-1]
+    return registry_host(text).rsplit("@", 1)[-1]
 
 
 async def docker_login(registry: str, user: str, token: str) -> tuple[bool, str]:
