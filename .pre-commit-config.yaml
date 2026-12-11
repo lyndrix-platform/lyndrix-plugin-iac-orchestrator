@@ -1,3 +1,4 @@
+# One-time setup per clone:  pip install pre-commit && pre-commit install
 repos:
   - repo: local
     hooks:
@@ -6,3 +7,4 @@ repos:
         entry: python3 scripts/check_skill_content.py
         language: system
         pass_filenames: false
+        files: ^(\.claude/|scripts/check_skill_content\.py$)
