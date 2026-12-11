@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_skill_content_guard.py`) and via pre-commit: contributors run `pip install pre-commit && pre-commit
   install` once. `.claude/**/*.local.md` is git-ignored for operator notes with real addresses.
 
+## [1.10.1] - 2026-12-11
+
+### Changed
+- The plugin and its navigation entries are now called **IaC** (before: "IaC Orchestrator"); no functional or data
+  changes.
+
 ## [1.10.0] - 2026-12-09
 
 ### Changed
